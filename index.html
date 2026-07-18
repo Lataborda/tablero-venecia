@@ -167,9 +167,11 @@
     <section id="tab-consultas" class="hidden">
       <h2 class="seccion">Consulta por predio o propietario</h2>
       <div class="filtros">
-        <div style="grid-column:1/-1"><label>Escribe el número de predio o el nombre</label>
-          <input type="text" id="c-busca" list="c-lista" placeholder="Ej: Predio 12 — Nombre Apellido">
-          <datalist id="c-lista"></datalist>
+        <div><label>🏡 Selecciona el predio</label>
+          <select id="c-select"><option value="">— Elegir predio —</option></select>
+        </div>
+        <div><label>🔎 O busca por nombre</label>
+          <input type="text" id="c-busca" placeholder="Ej: Ospina">
         </div>
       </div>
       <div id="c-resultado"><p class="vacio">Selecciona un predio para ver su estado de cuenta e historial de pagos.</p></div>
@@ -340,16 +342,22 @@ $("f-saldo-estado").onchange = renderSaldos;
 
 /* ---------------- CONSULTAS ---------------- */
 function prepararConsultas(){
-  $("c-lista").innerHTML = SALDOS
-    .slice().sort((a,b)=>String(a.predio).localeCompare(String(b.predio),undefined,{numeric:true}))
-    .map(x=>`<option value="Predio ${esc(x.predio)} — ${esc(x.nombre)}">`).join("");
-  $("c-busca").oninput = renderConsulta;
+  const orden = SALDOS.slice().sort((a,b)=>String(a.predio).localeCompare(String(b.predio),undefined,{numeric:true}));
+  $("c-select").innerHTML = '<option value="">— Elegir predio —</option>' +
+    orden.map(x=>`<option value="${esc(x.predio)}">Predio ${esc(x.predio)} — ${esc(x.nombre)}</option>`).join("");
+  $("c-select").onchange = () => { $("c-busca").value=""; renderConsulta(); };
+  $("c-busca").oninput = () => {
+    const q = $("c-busca").value.toLowerCase().trim();
+    const m = q ? SALDOS.find(x => String(x.nombre||"").toLowerCase().includes(q) || String(x.predio).toLowerCase()===q) : null;
+    $("c-select").value = m ? String(m.predio) : "";
+    renderConsulta();
+  };
 }
 function renderConsulta(){
+  const sel = $("c-select").value;
   const q = ($("c-busca").value||"").toLowerCase().trim();
-  if(!q){ $("c-resultado").innerHTML = '<p class="vacio">Selecciona un predio para ver su estado de cuenta e historial de pagos.</p>'; return; }
-  const s = SALDOS.find(x => `predio ${String(x.predio)} — ${String(x.nombre||"")}`.toLowerCase()===q)
-        || SALDOS.find(x => String(x.predio).toLowerCase()===q || String(x.nombre||"").toLowerCase().includes(q));
+  if(!sel && !q){ $("c-resultado").innerHTML = '<p class="vacio">Selecciona un predio para ver su estado de cuenta e historial de pagos.</p>'; return; }
+  const s = sel ? SALDOS.find(x => String(x.predio)===sel) : null;
   if(!s){ $("c-resultado").innerHTML = '<p class="vacio">No se encontró ese predio o propietario en la cartera activa.</p>'; return; }
   const pagos = PAGOS.filter(p => String(p["Numero de predio"])===String(s.predio));
   const enMora = Number(s.saldo_actual)>0;
