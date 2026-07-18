@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tablero Venecia — Parcelación Venecia Uno</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --verde:#1e6b4f; --verde-osc:#144d38; --verde-claro:#e8f3ee;
+    --crema:#f7f6f2; --texto:#25302b; --gris:#6b7a73; --borde:#dfe6e2;
+    --rojo:#c0392b; --ambar:#b9770e; --ok:#1e8449;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
+  body{background:var(--crema);color:var(--texto);min-height:100vh}
+  .hidden{display:none !important}
+
+  /* ---------- LOGIN ---------- */
+  #login-view{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+  .login-card{background:#fff;border:1px solid var(--borde);border-radius:16px;padding:40px 36px;max-width:400px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.08);text-align:center}
+  .login-card .logo{font-size:52px}
+  .login-card h1{font-size:20px;margin:10px 0 4px;color:var(--verde-osc)}
+  .login-card p{font-size:13px;color:var(--gris);margin-bottom:24px}
+  .login-card input{width:100%;padding:12px 14px;margin-bottom:12px;border:1px solid var(--borde);border-radius:8px;font-size:14px}
+  .login-card input:focus{outline:2px solid var(--verde);border-color:transparent}
+  .login-card button{width:100%;padding:12px;background:var(--verde);color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
+  .login-card button:hover{background:var(--verde-osc)}
+  .login-card button:disabled{opacity:.6;cursor:wait}
+  #login-error{color:var(--rojo);font-size:13px;margin-top:10px;min-height:18px}
+
+  /* ---------- LAYOUT ---------- */
+  header{background:var(--verde-osc);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header .titulo{font-size:17px;font-weight:700;flex:1;min-width:200px}
+  header .titulo small{display:block;font-weight:400;font-size:11px;opacity:.75}
+  header .usuario{font-size:12px;opacity:.85}
+  header button{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:6px;padding:6px 14px;font-size:12px;cursor:pointer}
+  header button:hover{background:rgba(255,255,255,.28)}
+
+  nav{background:#fff;border-bottom:1px solid var(--borde);display:flex;overflow-x:auto}
+  nav button{flex:1;min-width:110px;padding:13px 10px;background:none;border:none;border-bottom:3px solid transparent;font-size:14px;font-weight:600;color:var(--gris);cursor:pointer;white-space:nowrap}
+  nav button.activo{color:var(--verde);border-bottom-color:var(--verde);background:var(--verde-claro)}
+
+  main{max-width:1200px;margin:0 auto;padding:22px 16px 60px}
+  h2.seccion{font-size:19px;color:var(--verde-osc);margin-bottom:16px}
+
+  /* ---------- COMPONENTES ---------- */
+  .metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:20px}
+  .metrica{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:16px 18px}
+  .metrica .label{font-size:12px;color:var(--gris);margin-bottom:6px}
+  .metrica .valor{font-size:22px;font-weight:700;color:var(--verde-osc)}
+  .metrica.alerta .valor{color:var(--rojo)}
+
+  .filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:18px}
+  .filtros label{font-size:12px;color:var(--gris);display:block;margin-bottom:4px;font-weight:600}
+  .filtros select,.filtros input{width:100%;padding:10px 12px;border:1px solid var(--borde);border-radius:8px;font-size:14px;background:#fff}
+
+  .tabla-wrap{background:#fff;border:1px solid var(--borde);border-radius:12px;overflow:auto;max-height:65vh}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  thead th{position:sticky;top:0;background:var(--verde-claro);color:var(--verde-osc);text-align:left;padding:11px 12px;font-size:12px;text-transform:uppercase;letter-spacing:.4px;white-space:nowrap}
+  tbody td{padding:10px 12px;border-top:1px solid var(--borde);white-space:nowrap}
+  tbody tr:hover{background:#fafcfb}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11.5px;font-weight:600}
+  .badge.ok{background:#e6f4ea;color:var(--ok)}
+  .badge.mora{background:#fdecea;color:var(--rojo)}
+  .badge.pend{background:#fef5e7;color:var(--ambar)}
+  .badge.gris{background:#eef1ef;color:var(--gris)}
+  .btn-mini{background:var(--verde);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer}
+  .btn-mini:hover{background:var(--verde-osc)}
+  .vacio{padding:30px;text-align:center;color:var(--gris);font-size:14px}
+  .nota{font-size:12px;color:var(--gris);margin-top:10px}
+
+  /* ---------- MODAL COMPROBANTE ---------- */
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .modal-card{background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--borde)}
+  .modal-head h3{font-size:15px;color:var(--verde-osc)}
+  .modal-head button{background:none;border:none;font-size:22px;cursor:pointer;color:var(--gris)}
+  .modal-body{padding:16px;overflow:auto;text-align:center}
+  .modal-body img{max-width:100%;border-radius:8px}
+  .modal-body iframe{width:100%;height:65vh;border:none}
+  .modal-foot{padding:12px 18px;border-top:1px solid var(--borde);text-align:right}
+  .modal-foot a{background:var(--verde);color:#fff;text-decoration:none;padding:9px 18px;border-radius:8px;font-size:13px}
+
+  /* ---------- CONSULTA DETALLE ---------- */
+  .detalle-card{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:20px;margin-bottom:18px}
+  .detalle-card h3{color:var(--verde-osc);font-size:17px;margin-bottom:4px}
+  .detalle-card .sub{font-size:13px;color:var(--gris);margin-bottom:14px}
+  .detalle-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .detalle-grid div{background:var(--crema);border-radius:8px;padding:10px 12px}
+  .detalle-grid .k{font-size:11px;color:var(--gris)}
+  .detalle-grid .v{font-size:16px;font-weight:700;color:var(--verde-osc)}
+  #cargando{text-align:center;padding:50px;color:var(--gris)}
+</style>
+</head>
+<body>
+
+<!-- ================= LOGIN ================= -->
+<div id="login-view">
+  <div class="login-card">
+    <div class="logo">🏡</div>
+    <h1>Tablero Venecia</h1>
+    <p>Asociación de Propietarios Parcelación Venecia Uno<br>Acceso restringido a la administración</p>
+    <input type="email" id="email" placeholder="Correo electrónico" autocomplete="username">
+    <input type="password" id="password" placeholder="Contraseña" autocomplete="current-password">
+    <button id="btn-login">Ingresar</button>
+    <div id="login-error"></div>
+  </div>
+</div>
+
+<!-- ================= APP ================= -->
+<div id="app-view" class="hidden">
+  <header>
+    <div class="titulo">📊 Tablero Venecia<small>Parcelación Venecia Uno · NIT 901727655-3</small></div>
+    <span class="usuario" id="usuario-email"></span>
+    <button id="btn-logout">Cerrar sesión</button>
+  </header>
+  <nav>
+    <button data-tab="recaudo" class="activo">💰 Recaudo</button>
+    <button data-tab="saldos">🏡 Saldos</button>
+    <button data-tab="consultas">🔍 Consultas</button>
+    <button data-tab="reportes">📨 Novedades</button>
+  </nav>
+
+  <main>
+    <div id="cargando">Cargando datos desde Supabase…</div>
+
+    <!-- RECAUDO -->
+    <section id="tab-recaudo" class="hidden">
+      <h2 class="seccion">Recaudo de cuotas</h2>
+      <div class="filtros">
+        <div><label>📅 Mes</label><select id="f-mes"></select></div>
+        <div><label>🏡 Predio</label><select id="f-predio"></select></div>
+        <div><label>👤 Propietario</label><select id="f-prop"></select></div>
+      </div>
+      <div class="metricas">
+        <div class="metrica"><div class="label">💰 Recaudo total</div><div class="valor" id="m-recaudo">—</div></div>
+        <div class="metrica"><div class="label">🏡 Predios que pagaron</div><div class="valor" id="m-predios">—</div></div>
+        <div class="metrica"><div class="label">🧾 Transacciones</div><div class="valor" id="m-trans">—</div></div>
+      </div>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Predio</th><th>Propietario</th><th style="text-align:right">Valor</th><th>Banco</th><th>Ref.</th><th>Asociado</th><th>Comprobante</th></tr></thead>
+        <tbody id="tbody-recaudo"></tbody>
+      </table></div>
+    </section>
+
+    <!-- SALDOS -->
+    <section id="tab-saldos" class="hidden">
+      <h2 class="seccion">Saldos por predio (corte + cuotas causadas − pagos desde julio 2026)</h2>
+      <div class="metricas">
+        <div class="metrica alerta"><div class="label">Cartera pendiente total</div><div class="valor" id="s-total">—</div></div>
+        <div class="metrica"><div class="label">Predios al día</div><div class="valor" id="s-aldia">—</div></div>
+        <div class="metrica alerta"><div class="label">Predios en mora</div><div class="valor" id="s-mora">—</div></div>
+      </div>
+      <div class="filtros">
+        <div><label>Buscar predio o nombre</label><input type="text" id="f-saldo-busca" placeholder="Ej: 34, Ospina…"></div>
+        <div><label>Estado</label><select id="f-saldo-estado"><option value="">Todos</option><option value="mora">En mora</option><option value="aldia">Al día</option></select></div>
+      </div>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th>Predio</th><th>Propietario</th><th style="text-align:right">Saldo corte 30/06</th><th style="text-align:right">Cuotas causadas</th><th style="text-align:right">Pagos desde jul.</th><th style="text-align:right">Saldo actual</th><th style="text-align:right">Cuotas pend.</th><th>Estado</th></tr></thead>
+        <tbody id="tbody-saldos"></tbody>
+      </table></div>
+      <p class="nota">Los predios castigados (20, 50, 11B, 45A) no aparecen: fueron retirados de la cartera activa.</p>
+    </section>
+
+    <!-- CONSULTAS -->
+    <section id="tab-consultas" class="hidden">
+      <h2 class="seccion">Consulta por predio o propietario</h2>
+      <div class="filtros">
+        <div style="grid-column:1/-1"><label>Escribe el número de predio o el nombre</label>
+          <input type="text" id="c-busca" list="c-lista" placeholder="Ej: Predio 12 — Nombre Apellido">
+          <datalist id="c-lista"></datalist>
+        </div>
+      </div>
+      <div id="c-resultado"><p class="vacio">Selecciona un predio para ver su estado de cuenta e historial de pagos.</p></div>
+    </section>
+
+    <!-- REPORTES -->
+    <section id="tab-reportes" class="hidden">
+      <h2 class="seccion">Novedades reportadas por el bot de WhatsApp</h2>
+      <div class="metricas">
+        <div class="metrica"><div class="label">Total novedades</div><div class="valor" id="r-total">—</div></div>
+        <div class="metrica alerta"><div class="label">Pendientes</div><div class="valor" id="r-pend">—</div></div>
+      </div>
+      <div class="tabla-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Teléfono</th><th>Propietario</th><th style="white-space:normal">Mensaje</th><th>Estado</th></tr></thead>
+        <tbody id="tbody-reportes"></tbody>
+      </table></div>
+    </section>
+  </main>
+</div>
+
+<!-- MODAL -->
+<div id="modal" class="hidden">
+  <div class="modal-card">
+    <div class="modal-head"><h3 id="modal-titulo">Comprobante</h3><button onclick="cerrarModal()">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot"><a id="modal-descarga" href="#" target="_blank">📥 Abrir / Descargar</a></div>
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   CONFIGURACIÓN — pega aquí tu clave anon / publishable
+   (Supabase → Project Settings → API Keys)
+   ========================================================= */
+const SUPABASE_URL = "https://mbgchqoofqqbvbztpkkh.supabase.co";
+const SUPABASE_KEY = "sb_publishable_2u4iSSXVWbQLrzoigWHh3A_ShympBre";
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = id => document.getElementById(id);
+const cop = new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0});
+const fmt$ = v => cop.format(Number(v)||0);
+const normTel = t => String(t??"").replace(/\D/g,"").slice(-10);
+const esc = s => String(s??"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let PAGOS=[], SALDOS=[], REPORTES=[], DIRECTORIO=[];
+
+/* ---------------- AUTH ---------------- */
+async function init(){
+  const {data:{session}} = await sb.auth.getSession();
+  session ? mostrarApp(session) : mostrarLogin();
+}
+function mostrarLogin(){ $("login-view").classList.remove("hidden"); $("app-view").classList.add("hidden"); }
+async function mostrarApp(session){
+  $("login-view").classList.add("hidden");
+  $("app-view").classList.remove("hidden");
+  $("usuario-email").textContent = session.user.email;
+  await cargarDatos();
+}
+$("btn-login").onclick = async () => {
+  const btn=$("btn-login"); btn.disabled=true; $("login-error").textContent="";
+  const {data,error} = await sb.auth.signInWithPassword({email:$("email").value.trim(), password:$("password").value});
+  btn.disabled=false;
+  if(error){ $("login-error").textContent="Credenciales incorrectas o usuario no autorizado."; return; }
+  mostrarApp(data.session);
+};
+$("password").addEventListener("keydown", e => { if(e.key==="Enter") $("btn-login").click(); });
+$("btn-logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+/* ---------------- DATOS ---------------- */
+async function cargarDatos(){
+  $("cargando").classList.remove("hidden");
+  const [p,s,r,d] = await Promise.all([
+    sb.from("reporte_gerencial").select("*").order("fecha_pago",{ascending:false}).limit(3000),
+    sb.from("saldo_por_predio").select("*"),
+    sb.from("reportes").select("*").order("created_at",{ascending:false}).limit(500),
+    sb.from("directorio").select("*")
+  ]);
+  const err = p.error||s.error||r.error||d.error;
+  if(err){ $("cargando").innerHTML = "⚠️ Error al cargar datos: "+esc(err.message)+"<br><small>Verifica las políticas RLS y que la clave sea correcta.</small>"; return; }
+  PAGOS=p.data||[]; SALDOS=s.data||[]; REPORTES=r.data||[]; DIRECTORIO=d.data||[];
+  $("cargando").classList.add("hidden");
+  prepararFiltros(); renderRecaudo(); renderSaldos(); prepararConsultas(); renderReportes();
+  activarTab("recaudo");
+}
+
+/* ---------------- TABS ---------------- */
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => activarTab(b.dataset.tab));
+function activarTab(t){
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("activo", b.dataset.tab===t));
+  ["recaudo","saldos","consultas","reportes"].forEach(x => $("tab-"+x).classList.toggle("hidden", x!==t));
+}
+
+/* ---------------- RECAUDO ---------------- */
+function mesDe(f){ return f ? String(f).slice(0,7) : ""; }
+function prepararFiltros(){
+  const meses = [...new Set(PAGOS.map(x=>mesDe(x.fecha_pago)).filter(Boolean))].sort().reverse();
+  const predios = [...new Set(PAGOS.map(x=>x["Numero de predio"]).filter(v=>v!=null))].sort((a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true}));
+  const props = [...new Set(PAGOS.map(x=>x["Nombre Completo"]).filter(Boolean))].sort();
+  $("f-mes").innerHTML = '<option value="">Todos los meses</option>' + meses.map(m=>`<option>${m}</option>`).join("");
+  $("f-predio").innerHTML = '<option value="">Todos los predios</option>' + predios.map(p=>`<option>${esc(p)}</option>`).join("");
+  $("f-prop").innerHTML = '<option value="">Todos los propietarios</option>' + props.map(p=>`<option>${esc(p)}</option>`).join("");
+  ["f-mes","f-predio","f-prop"].forEach(id => $(id).onchange = renderRecaudo);
+}
+function renderRecaudo(){
+  const m=$("f-mes").value, pr=$("f-predio").value, pp=$("f-prop").value;
+  const rows = PAGOS.filter(x =>
+    (!m || mesDe(x.fecha_pago)===m) &&
+    (!pr || String(x["Numero de predio"])===pr) &&
+    (!pp || x["Nombre Completo"]===pp)
+  );
+  $("m-recaudo").textContent = fmt$(rows.reduce((a,x)=>a+(Number(x.valor_pagado)||0),0));
+  $("m-predios").textContent = new Set(rows.map(x=>x["Numero de predio"])).size;
+  $("m-trans").textContent = rows.length;
+  $("tbody-recaudo").innerHTML = rows.length ? rows.map((x,i)=>`
+    <tr>
+      <td>${esc(String(x.fecha_pago||"").slice(0,10))}</td>
+      <td><b>${esc(x["Numero de predio"])}</b></td>
+      <td>${esc(x["Nombre Completo"])}</td>
+      <td class="num"><b>${fmt$(x.valor_pagado)}</b></td>
+      <td>${esc(x.banco_destino||"—")}</td>
+      <td>${esc(x.numero_referencia||"—")}</td>
+      <td>${x["Asociado?"] ? '<span class="badge ok">Sí</span>' : '<span class="badge gris">No</span>'}</td>
+      <td>${x.url_archivo ? `<button class="btn-mini" onclick='verComprobante(${JSON.stringify(String(x.url_archivo))},${JSON.stringify("Predio "+String(x["Numero de predio"]??"")+" · "+String(x.fecha_pago||"").slice(0,10))})'>📄 Ver</button>` : "—"}</td>
+    </tr>`).join("")
+    : '<tr><td colspan="8" class="vacio">No hay pagos con los filtros seleccionados.</td></tr>';
+}
+
+/* ---------------- MODAL ---------------- */
+function verComprobante(url,titulo){
+  $("modal-titulo").textContent = titulo;
+  $("modal-descarga").href = url;
+  $("modal-body").innerHTML = url.toLowerCase().split("?")[0].endsWith(".pdf")
+    ? `<iframe src="${esc(url)}"></iframe>`
+    : `<img src="${esc(url)}" alt="Comprobante">`;
+  $("modal").classList.remove("hidden");
+}
+function cerrarModal(){ $("modal").classList.add("hidden"); $("modal-body").innerHTML=""; }
+$("modal").onclick = e => { if(e.target.id==="modal") cerrarModal(); };
+
+/* ---------------- SALDOS ---------------- */
+function renderSaldos(){
+  const q = ($("f-saldo-busca").value||"").toLowerCase();
+  const est = $("f-saldo-estado").value;
+  const rows = SALDOS
+    .filter(x => !q || String(x.predio).toLowerCase().includes(q) || String(x.nombre||"").toLowerCase().includes(q))
+    .filter(x => !est || (est==="mora" ? Number(x.saldo_actual)>0 : Number(x.saldo_actual)<=0))
+    .sort((a,b)=>Number(b.saldo_actual)-Number(a.saldo_actual));
+  const total = SALDOS.reduce((a,x)=>a+Math.max(0,Number(x.saldo_actual)||0),0);
+  $("s-total").textContent = fmt$(total);
+  $("s-aldia").textContent = SALDOS.filter(x=>Number(x.saldo_actual)<=0).length;
+  $("s-mora").textContent = SALDOS.filter(x=>Number(x.saldo_actual)>0).length;
+  $("tbody-saldos").innerHTML = rows.length ? rows.map(x=>`
+    <tr>
+      <td><b>${esc(x.predio)}</b></td>
+      <td>${esc(x.nombre)}</td>
+      <td class="num">${fmt$(x.saldo_corte)}</td>
+      <td class="num">${fmt$(x.cuotas_causadas)}</td>
+      <td class="num">${fmt$(x.pagos_desde_julio)}</td>
+      <td class="num"><b>${fmt$(x.saldo_actual)}</b></td>
+      <td class="num">${esc(x.cuotas_pendientes)}</td>
+      <td>${Number(x.saldo_actual)>0 ? '<span class="badge mora">En mora</span>' : '<span class="badge ok">Al día</span>'}</td>
+    </tr>`).join("")
+    : '<tr><td colspan="8" class="vacio">Sin resultados.</td></tr>';
+}
+$("f-saldo-busca").oninput = renderSaldos;
+$("f-saldo-estado").onchange = renderSaldos;
+
+/* ---------------- CONSULTAS ---------------- */
+function prepararConsultas(){
+  $("c-lista").innerHTML = SALDOS
+    .slice().sort((a,b)=>String(a.predio).localeCompare(String(b.predio),undefined,{numeric:true}))
+    .map(x=>`<option value="Predio ${esc(x.predio)} — ${esc(x.nombre)}">`).join("");
+  $("c-busca").oninput = renderConsulta;
+}
+function renderConsulta(){
+  const q = ($("c-busca").value||"").toLowerCase().trim();
+  if(!q){ $("c-resultado").innerHTML = '<p class="vacio">Selecciona un predio para ver su estado de cuenta e historial de pagos.</p>'; return; }
+  const s = SALDOS.find(x => `predio ${String(x.predio)} — ${String(x.nombre||"")}`.toLowerCase()===q)
+        || SALDOS.find(x => String(x.predio).toLowerCase()===q || String(x.nombre||"").toLowerCase().includes(q));
+  if(!s){ $("c-resultado").innerHTML = '<p class="vacio">No se encontró ese predio o propietario en la cartera activa.</p>'; return; }
+  const pagos = PAGOS.filter(p => String(p["Numero de predio"])===String(s.predio));
+  const enMora = Number(s.saldo_actual)>0;
+  $("c-resultado").innerHTML = `
+    <div class="detalle-card">
+      <h3>🏡 Predio ${esc(s.predio)} — ${esc(s.nombre)}</h3>
+      <div class="sub">${enMora ? '<span class="badge mora">En mora</span>' : '<span class="badge ok">Al día</span>'}</div>
+      <div class="detalle-grid">
+        <div><div class="k">Saldo actual</div><div class="v" style="${enMora?'color:var(--rojo)':''}">${fmt$(s.saldo_actual)}</div></div>
+        <div><div class="k">Cuotas pendientes</div><div class="v">${esc(s.cuotas_pendientes)}</div></div>
+        <div><div class="k">Saldo al corte 30/06</div><div class="v">${fmt$(s.saldo_corte)}</div></div>
+        <div><div class="k">Pagos desde julio</div><div class="v">${fmt$(s.pagos_desde_julio)}</div></div>
+      </div>
+    </div>
+    <h2 class="seccion" style="font-size:16px">Historial de pagos registrados por el bot (${pagos.length})</h2>
+    <div class="tabla-wrap"><table>
+      <thead><tr><th>Fecha</th><th style="text-align:right">Valor</th><th>Banco</th><th>Ref.</th><th>Comprobante</th></tr></thead>
+      <tbody>${pagos.length ? pagos.map(p=>`
+        <tr>
+          <td>${esc(String(p.fecha_pago||"").slice(0,10))}</td>
+          <td class="num"><b>${fmt$(p.valor_pagado)}</b></td>
+          <td>${esc(p.banco_destino||"—")}</td>
+          <td>${esc(p.numero_referencia||"—")}</td>
+          <td>${p.url_archivo ? `<button class="btn-mini" onclick='verComprobante(${JSON.stringify(String(p.url_archivo))},${JSON.stringify("Predio "+String(s.predio))})'>📄 Ver</button>` : "—"}</td>
+        </tr>`).join("") : '<tr><td colspan="5" class="vacio">Sin pagos registrados por el bot para este predio.</td></tr>'}
+      </tbody>
+    </table></div>`;
+}
+
+/* ---------------- REPORTES ---------------- */
+function nombrePorTel(tel){
+  const t = normTel(tel);
+  const d = DIRECTORIO.find(x => normTel(x["Telefono"])===t);
+  return d ? `${d["Nombre Completo"]} (predio ${d["Numero de predio"]})` : "No identificado";
+}
+function badgeEstado(e){
+  const v = String(e||"").toLowerCase();
+  if(v.includes("pend")) return '<span class="badge pend">Pendiente</span>';
+  if(v.includes("aten")||v.includes("resu")||v.includes("cerr")) return '<span class="badge ok">'+esc(e)+'</span>';
+  return '<span class="badge gris">'+esc(e||"—")+'</span>';
+}
+function renderReportes(){
+  $("r-total").textContent = REPORTES.length;
+  $("r-pend").textContent = REPORTES.filter(x=>String(x.estado||"").toLowerCase().includes("pend")).length;
+  $("tbody-reportes").innerHTML = REPORTES.length ? REPORTES.map(x=>`
+    <tr>
+      <td>${esc(String(x.created_at||"").slice(0,16).replace("T"," "))}</td>
+      <td>${esc(x.telefono)}</td>
+      <td>${esc(nombrePorTel(x.telefono))}</td>
+      <td style="white-space:normal;max-width:420px">${esc(x.mensaje)}</td>
+      <td>${badgeEstado(x.estado)}</td>
+    </tr>`).join("")
+    : '<tr><td colspan="5" class="vacio">No hay novedades reportadas.</td></tr>';
+}
+
+init();
+</script>
+</body>
+</html>
