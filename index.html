@@ -68,6 +68,10 @@
   .btn-mini{background:var(--verde);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer}
   .btn-mini:hover{background:var(--verde-osc)}
   .vacio{padding:30px;text-align:center;color:var(--gris);font-size:14px}
+  .btn-csv{width:100%;padding:10px 12px;background:var(--verde);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}
+  .btn-csv:hover{background:var(--verde-osc)}
+  a.tel{color:var(--verde);text-decoration:none;font-variant-numeric:tabular-nums}
+  a.tel:hover{text-decoration:underline}
   .nota{font-size:12px;color:var(--gris);margin-top:10px}
 
   /* ---------- MODAL COMPROBANTE ---------- */
@@ -155,9 +159,10 @@
       <div class="filtros">
         <div><label>Buscar predio o nombre</label><input type="text" id="f-saldo-busca" placeholder="Ej: 34, Ospina…"></div>
         <div><label>Estado</label><select id="f-saldo-estado"><option value="">Todos</option><option value="mora">En mora</option><option value="aldia">Al día</option></select></div>
+        <div><label>Exportar</label><button id="btn-csv" class="btn-csv">📥 Descargar CSV de contactos</button></div>
       </div>
       <div class="tabla-wrap"><table>
-        <thead><tr><th>Predio</th><th>Propietario</th><th style="text-align:right">Saldo corte 30/06</th><th style="text-align:right">Cuotas causadas</th><th style="text-align:right">Pagos desde jul.</th><th style="text-align:right">Saldo actual</th><th style="text-align:right">Cuotas pend.</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Predio</th><th>Propietario</th><th>📞 Teléfono</th><th style="text-align:right">Saldo corte 30/06</th><th style="text-align:right">Cuotas causadas</th><th style="text-align:right">Pagos desde jul.</th><th style="text-align:right">Saldo actual</th><th style="text-align:right">Cuotas pend.</th><th>Estado</th></tr></thead>
         <tbody id="tbody-saldos"></tbody>
       </table></div>
       <p class="nota">Los predios castigados (20, 50, 11B, 45A) no aparecen: fueron retirados de la cartera activa.</p>
@@ -313,6 +318,25 @@ function cerrarModal(){ $("modal").classList.add("hidden"); $("modal-body").inne
 $("modal").onclick = e => { if(e.target.id==="modal") cerrarModal(); };
 
 /* ---------------- SALDOS ---------------- */
+let SALDOS_VISIBLES = [];
+
+// Contactos del predio, tomados de la tabla "directorio".
+// Un predio puede tener varios propietarios (ej. "7" o "34 y 35").
+function contactosDePredio(predio){
+  const p = String(predio??"").trim().toLowerCase();
+  return DIRECTORIO
+    .filter(d => String(d["Numero de predio"]??"").trim().toLowerCase() === p)
+    .map(d => ({ nombre: d["Nombre Completo"]||"", tel: String(d["Telefono"]??"").replace(/\D/g,"") }))
+    .filter(c => c.tel);
+}
+// 573007790022 -> +57 300 779 0022
+function telBonito(t){
+  const s = String(t||"");
+  return s.length===12 && s.startsWith("57")
+    ? `+57 ${s.slice(2,5)} ${s.slice(5,8)} ${s.slice(8)}`
+    : (s ? "+"+s : "");
+}
+
 function renderSaldos(){
   const q = ($("f-saldo-busca").value||"").toLowerCase();
   const est = $("f-saldo-estado").value;
@@ -320,25 +344,57 @@ function renderSaldos(){
     .filter(x => !q || String(x.predio).toLowerCase().includes(q) || String(x.nombre||"").toLowerCase().includes(q))
     .filter(x => !est || (est==="mora" ? Number(x.saldo_actual)>0 : Number(x.saldo_actual)<=0))
     .sort((a,b)=>Number(b.saldo_actual)-Number(a.saldo_actual));
+  SALDOS_VISIBLES = rows;
   const total = SALDOS.reduce((a,x)=>a+Math.max(0,Number(x.saldo_actual)||0),0);
   $("s-total").textContent = fmt$(total);
   $("s-aldia").textContent = SALDOS.filter(x=>Number(x.saldo_actual)<=0).length;
   $("s-mora").textContent = SALDOS.filter(x=>Number(x.saldo_actual)>0).length;
-  $("tbody-saldos").innerHTML = rows.length ? rows.map(x=>`
+  $("tbody-saldos").innerHTML = rows.length ? rows.map(x=>{
+    const cs = contactosDePredio(x.predio);
+    const tels = cs.length
+      ? cs.map(c=>`<a class="tel" href="https://wa.me/${c.tel}" target="_blank" title="${esc(c.nombre)}">${esc(telBonito(c.tel))}</a>`).join("<br>")
+      : '<span style="color:var(--gris)">Sin teléfono</span>';
+    return `
     <tr>
       <td><b>${esc(x.predio)}</b></td>
       <td>${esc(x.nombre)}</td>
+      <td>${tels}</td>
       <td class="num">${fmt$(x.saldo_corte)}</td>
       <td class="num">${fmt$(x.cuotas_causadas)}</td>
       <td class="num">${fmt$(x.pagos_desde_julio)}</td>
       <td class="num"><b>${fmt$(x.saldo_actual)}</b></td>
       <td class="num">${esc(x.cuotas_pendientes)}</td>
       <td>${Number(x.saldo_actual)>0 ? '<span class="badge mora">En mora</span>' : '<span class="badge ok">Al día</span>'}</td>
-    </tr>`).join("")
-    : '<tr><td colspan="8" class="vacio">Sin resultados.</td></tr>';
+    </tr>`;}).join("")
+    : '<tr><td colspan="9" class="vacio">Sin resultados.</td></tr>';
 }
 $("f-saldo-busca").oninput = renderSaldos;
 $("f-saldo-estado").onchange = renderSaldos;
+
+/* ---------------- EXPORTAR CSV ---------------- */
+function descargarCSV(){
+  const hoy = new Date().toISOString().slice(0,10);
+  const cab = ["Predio","Propietario","Contacto","Telefono","Saldo actual","Cuotas pendientes","Estado","Fecha del reporte"];
+  const filas = [];
+  SALDOS_VISIBLES.forEach(x => {
+    const estado = Number(x.saldo_actual)>0 ? "En mora" : "Al dia";
+    const cs = contactosDePredio(x.predio);
+    if(cs.length){
+      cs.forEach(c => filas.push([x.predio, x.nombre, c.nombre, c.tel, Math.round(Number(x.saldo_actual)||0), x.cuotas_pendientes, estado, hoy]));
+    } else {
+      filas.push([x.predio, x.nombre, "", "", Math.round(Number(x.saldo_actual)||0), x.cuotas_pendientes, estado, hoy]);
+    }
+  });
+  // Separador ";" y BOM para que Excel en español abra bien las tildes y las columnas
+  const q = v => `"${String(v??"").replace(/"/g,'""')}"`;
+  const csv = "﻿" + [cab, ...filas].map(f => f.map(q).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8;"}));
+  const a = document.createElement("a");
+  a.href = url; a.download = `contactos_saldos_venecia_${hoy}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+$("btn-csv").onclick = descargarCSV;
 
 /* ---------------- CONSULTAS ---------------- */
 function prepararConsultas(){
